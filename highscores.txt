@@ -1,0 +1,66 @@
+#ifndef HEADER2_H
+#define HEADER2_H
+
+#include <SDL2/SDL.h>
+#include <SDL2/SDL_image.h>
+#include <SDL2/SDL_mixer.h>
+#include <SDL2/SDL_ttf.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+
+// --- CONSTANTES ---
+// Largeur augmentée à 1200 pour un meilleur confort en split-screen (600px par joueur)
+#define SCREEN_WIDTH 1200 
+#define SCREEN_HEIGHT 400
+#define PLAYER_SPEED 450.0f
+#define LAYER_COUNT 3
+#define PLATFORM_COUNT 15  // Mis à jour pour tes 15 plateformes
+#define GAME_VOLUME 80
+
+// --- STRUCTURES ---
+
+typedef struct {
+    float x, y;
+    float velX, velY;
+    float speed;
+    float width, height;
+    bool isGrounded;
+} Player;
+
+typedef struct {
+    float x, y, w, h;
+} Platform;
+
+typedef struct {
+    SDL_Texture* texture;
+    float speed_factor;
+    float offset;
+} Layer;
+
+typedef struct {
+    Mix_Music* music;
+} Audio;
+
+typedef struct {
+    TTF_Font* font;
+    SDL_Color color;
+    Uint32 startTime;
+} TimeManager;
+
+// --- PROTOTYPES DES FONCTIONS ---
+
+// Initialisation et Nettoyage
+bool init_game(SDL_Window** window, SDL_Renderer** renderer, Audio* audio, TimeManager* tm);
+void cleanup(SDL_Window* window, SDL_Renderer* renderer, Layer layers[], Audio* audio, TimeManager* tm);
+
+// Logique de jeu
+void handle_input(bool* quit, Player* player, char* nameInput, bool* isTyping, TimeManager* tm);
+void update(Player* player, Layer layers[], Platform platforms[], float deltaTime, bool isTyping);
+void render(SDL_Renderer* renderer, Layer layers[], TimeManager* tm, char* nameInput, bool isTyping, Player* player, Platform platforms[]);
+
+// Utilitaires
+void save_score(const char* name, int won, int time, int kills);
+
+#endif

@@ -1,0 +1,226 @@
+#include "header2.h"
+
+// --- LOGIQUE DE SAUVEGARDE ---
+void save_score(const char* name, int won, int time, int kills) {
+    if (strlen(name) == 0) return;
+    FILE* file = fopen("highscores.txt", "a");
+    if (file != NULL) {
+        fprintf(file, "Joueur: %s | Temps: %02d:%02d\n", name, time / 60, time % 60);
+        fclose(file);
+    }
+}
+
+// --- GESTION DES ENTRÉES ---
+void handle_input(bool* quit, Player* player, char* nameInput, bool* isTyping, TimeManager* tm) {
+    SDL_Event e;
+    const Uint8* state = SDL_GetKeyboardState(NULL);
+    int vol100 = (Mix_VolumeMusic(-1) * 100) / 128;
+
+    while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_QUIT) *quit = true;
+
+        if (*isTyping) {
+            if (e.type == SDL_TEXTINPUT) {
+                if (strlen(nameInput) < 19) strcat(nameInput, e.text.text);
+            }
+            if (e.type == SDL_KEYDOWN) {
+                if (e.key.keysym.sym == SDLK_BACKSPACE && strlen(nameInput) > 0) {
+                    nameInput[strlen(nameInput) - 1] = '\0';
+                }
+                if (e.key.keysym.sym == SDLK_RETURN) {
+                    *isTyping = false;
+                    SDL_StopTextInput();
+                    tm->startTime = SDL_GetTicks();
+                }
+            }
+        } else if (e.type == SDL_KEYDOWN) {
+            // Saut
+            if ((e.key.keysym.sym == SDLK_UP || e.key.keysym.sym == SDLK_SPACE) && player->isGrounded) {
+                player->velY = -650.0f; 
+                player->isGrounded = false;
+            }
+            // Gestion Volume (0 à 100)
+            if (e.key.keysym.sym == SDLK_PLUS || e.key.keysym.sym == SDLK_KP_PLUS || e.key.keysym.sym == SDLK_EQUALS) {
+                vol100 = (vol100 + 5 > 100) ? 100 : vol100 + 5;
+                Mix_VolumeMusic((vol100 * 128) / 100);
+            }
+            if (e.key.keysym.sym == SDLK_MINUS || e.key.keysym.sym == SDLK_KP_MINUS) {
+                vol100 = (vol100 - 5 < 0) ? 0 : vol100 - 5;
+                Mix_VolumeMusic((vol100 * 128) / 100);
+            }
+        }
+    }
+
+    player->velX = 0;
+    if (!*isTyping) {
+        if (state[SDL_SCANCODE_LEFT])  player->velX = -player->speed;
+        if (state[SDL_SCANCODE_RIGHT]) player->velX = player->speed;
+    }
+}
+
+// --- MISE À JOUR (PHYSIQUE) ---
+void update(Player* player, Layer layers[], Platform platforms[], float deltaTime, bool isTyping) {
+    if (isTyping) return;
+
+    player->velY += 1500.0f * deltaTime;
+    player->x += player->velX * deltaTime;
+    player->y += player->velY * deltaTime;
+
+    if (player->y + player->height >= 380.0f) {
+        player->y = 380.0f - player->height;
+        player->velY = 0;
+        player->isGrounded = true;
+    } else {
+        player->isGrounded = false;
+    }
+
+    for (int i = 0; i < PLATFORM_COUNT; i++) {
+        if (player->x + player->width > platforms[i].x && 
+            player->x < platforms[i].x + platforms[i].w && 
+            player->y + player->height > platforms[i].y && 
+            player->y < platforms[i].y + platforms[i].h) {
+
+            if (player->velY > 0 && player->y + player->height <= platforms[i].y + 20.0f) {
+                player->y = platforms[i].y - player->height;
+                player->velY = 0;
+                player->isGrounded = true;
+            } 
+            else if (player->velX > 0 && player->x + player->width <= platforms[i].x + 15.0f) {
+                player->x = platforms[i].x - player->width;
+            }
+            else if (player->velX < 0 && player->x >= platforms[i].x + platforms[i].w - 15.0f) {
+                player->x = platforms[i].x + platforms[i].w;
+            }
+        }
+    }
+
+    for (int i = 0; i < LAYER_COUNT; i++) {
+        layers[i].offset = fmodf(player->x * layers[i].speed_factor, SCREEN_WIDTH);
+    }
+}
+
+// --- RENDU ---
+void render(SDL_Renderer* renderer, Layer layers[], TimeManager* tm, char* nameInput, bool isTyping, Player* player, Platform platforms[]) {
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderClear(renderer);
+
+    // Dessin du décor
+    for (int i = 0; i < LAYER_COUNT; i++) {
+        float x = -layers[i].offset;
+        SDL_Rect r1 = {(int)x, 0, SCREEN_WIDTH, SCREEN_HEIGHT};
+        SDL_RenderCopy(renderer, layers[i].texture, NULL, &r1);
+        float x2 = (x < 0) ? (x + SCREEN_WIDTH) : (x - SCREEN_WIDTH);
+        SDL_Rect r2 = {(int)x2, 0, SCREEN_WIDTH, SCREEN_HEIGHT};
+        SDL_RenderCopy(renderer, layers[i].texture, NULL, &r2);
+    }
+
+   // --- DEBUT DU BLOC DE SABOTAGE (MIS EN COMMENTAIRE) ---
+    if (!isTyping) {
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(renderer, 0, 255, 0, 150); // Joueur
+        SDL_Rect pR = {(SCREEN_WIDTH / 2) - 20, (int)player->y, 40, 60};
+        SDL_RenderFillRect(renderer, &pR);
+
+        SDL_SetRenderDrawColor(renderer, 255, 0, 0, 150); // Plateformes
+        for (int i = 0; i < PLATFORM_COUNT; i++) {
+            float px = platforms[i].x - player->x + (SCREEN_WIDTH / 2);
+            SDL_Rect plR = {(int)px, (int)platforms[i].y, (int)platforms[i].w, (int)platforms[i].h};
+            SDL_RenderFillRect(renderer, &plR);
+        }
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+    }
+  //  --- FIN DU BLOC DE SABOTAGE -- 
+
+    // Affichage Texte Interface
+    char uiStr[128];
+    if (isTyping) {
+        sprintf(uiStr, "ENTREZ NOM: %s_", nameInput);
+    } else {
+        Uint32 elapsed = (SDL_GetTicks() - tm->startTime) / 1000;
+        sprintf(uiStr, "JOUEUR: %s | TEMPS: %02d:%02d", nameInput, elapsed / 60, elapsed % 60);
+    }
+
+    if (tm->font) {
+        SDL_Surface* surf = TTF_RenderText_Solid(tm->font, uiStr, tm->color);
+        SDL_Texture* tex = SDL_CreateTextureFromSurface(renderer, surf);
+        SDL_Rect textRect = {20, 20, surf->w, surf->h};
+        SDL_RenderCopy(renderer, tex, NULL, &textRect);
+        SDL_FreeSurface(surf);
+        SDL_DestroyTexture(tex);
+    }
+    SDL_RenderPresent(renderer);
+}
+
+// --- INIT ---
+bool init_game(SDL_Window** window, SDL_Renderer** renderer, Audio* audio, TimeManager* tm) {
+    SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
+    IMG_Init(IMG_INIT_PNG);
+    Mix_OpenAudio(44100, MIX_DEFAULT_FORMAT, 2, 2048);
+    TTF_Init();
+    *window = SDL_CreateWindow("Cyberpunk Runner", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, SCREEN_WIDTH, SCREEN_HEIGHT, 0);
+    *renderer = SDL_CreateRenderer(*window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    tm->font = TTF_OpenFont("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 22);
+    tm->color = (SDL_Color){255, 255, 255, 255};
+    audio->music = Mix_LoadMUS("Travis Scott - Drugs You Should Try It(1).mp3");
+    return true;
+}
+
+void cleanup(SDL_Window* window, SDL_Renderer* renderer, Layer layers[], Audio* audio, TimeManager* tm) {
+    for (int i = 0; i < LAYER_COUNT; i++) {
+        if(layers[i].texture) SDL_DestroyTexture(layers[i].texture);
+    }
+    if (audio->music) Mix_FreeMusic(audio->music);
+    if (tm->font) TTF_CloseFont(tm->font);
+    TTF_Quit(); Mix_CloseAudio(); SDL_DestroyRenderer(renderer); SDL_DestroyWindow(window); SDL_Quit();
+}
+
+// --- MAIN ---
+int main(int argc, char* args[]) {
+    SDL_Window* window = NULL; SDL_Renderer* renderer = NULL;
+    Audio gameAudio = {NULL}; TimeManager tm = {NULL, {0, 0, 0, 0}, 0};
+    char playerName[20] = ""; bool isTyping = true;
+
+    if (!init_game(&window, &renderer, &gameAudio, &tm)) return -1;
+    SDL_StartTextInput();
+
+    Layer layers[LAYER_COUNT] = {
+        {IMG_LoadTexture(renderer, "3.png"), 0.1f, 0},
+        {IMG_LoadTexture(renderer, "unnamed1.png"), 0.3f, 0},
+        {IMG_LoadTexture(renderer, "4.png"), 1.0f, 0}
+    };
+
+    Player player = {0.0f, 320.0f, 0.0f, 0.0f, 450.0f, 40.0f, 60.0f, false};
+
+    Platform platforms[PLATFORM_COUNT] = {
+        {280.0f, 310.0f, 55.0f, 50.0f},   {400.0f, 232.0f, 47.0f, 10.0f},   
+        {634.0f, 155.0f, 62.0f, 10.0f},   {1080.0f, 310.0f, 55.0f, 50.0f},  
+        {1533.0f, 320.0f, 60.0f, 60.0f},  {1585.0f, 108.0f, 150.0f, 15.0f}, 
+        {1630.0f, 200.0f, 110.0f, 15.0f}, {1790.0f, 40.0f, 150.0f, 15.0f},  
+        {2002.0f, 40.0f, 60.0f, 15.0f},   {2245.0f, 155.0f, 50.0f, 15.0f},  
+        {2425.0f, 200.0f, 118.0f, 15.0f}, {2680.0f, 310.0f, 55.0f, 50.0f},  
+        {3130.0f, 320.0f, 55.0f, 50.0f},  {3220.0f, 200.0f, 120.0f, 15.0f}, 
+        {3480.0f, 310.0f, 55.0f, 50.0f}
+    };
+
+    if (gameAudio.music) Mix_PlayMusic(gameAudio.music, -1);
+    Mix_VolumeMusic((GAME_VOLUME * 128) / 100);
+
+    bool quit = false; Uint32 lastFrame = SDL_GetTicks();
+    while (!quit) {
+        Uint32 now = SDL_GetTicks();
+        float dt = (now - lastFrame) / 1000.0f;
+        lastFrame = now;
+        handle_input(&quit, &player, playerName, &isTyping, &tm);
+        update(&player, layers, platforms, dt, isTyping);
+        render(renderer, layers, &tm, playerName, isTyping, &player, platforms);
+        SDL_Delay(1);
+    }
+    
+    if (!isTyping) {
+        Uint32 totalTime = (SDL_GetTicks() - tm.startTime) / 1000;
+        save_score(playerName, 0, totalTime, 0);
+    }
+
+    cleanup(window, renderer, layers, &gameAudio, &tm);
+    return 0;
+}
